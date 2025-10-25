@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual env
+.venv/
+
+# OS files
+.DS_Store
+
+# Build artifacts
+dist/
+build/
+*.spec
+
+# Local outputs
+*.log
+*.pdf
+*.xlsx
+*.csv

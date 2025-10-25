@@ -1,0 +1,33 @@
+schema:
+  required_columns: [customer_id, order_date, amount, currency]
+  column_types:
+    customer_id: int
+    order_date: date
+    amount: float
+    currency: str
+
+row_checks:
+  - id: positive_amount
+    description: Amount must be > 0
+    expr: "amount > 0"
+
+  - id: currency_allowed
+    description: Currency must be one of allowed set
+    in_set: { column: currency, allowed: [USD, EUR, INR] }
+
+  - id: recent_orders_only
+    description: order_date must be within last 365 days
+    date_within: { column: order_date, days: 365 }
+
+  - id: id_not_null
+    description: customer_id must be present
+    expr: "customer_id.notna()"
+
+file_checks:
+  - id: min_rows
+    description: at least 10 rows
+    aggregate: { fn: count, op: ">=", value: 10 }
+
+  - id: total_amount_cap
+    description: total amount <= 5,000,000
+    aggregate: { fn: sum, column: amount, op: "<=", value: 5000000 }
