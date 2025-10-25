@@ -8,7 +8,8 @@ import yaml
 
 class SchemaCfg(BaseModel):
     required_columns: List[str]
-    column_types: Dict[str, Literal['int','float','str','date']] = {}
+    # add 'datetime' support
+    column_types: Dict[str, Literal['int','float','str','date','datetime']] = {}
 
 class RowCheckExpr(BaseModel):
     id: str
@@ -17,16 +18,21 @@ class RowCheckExpr(BaseModel):
     in_set: Optional[Dict[str, Any]] = None
     date_within: Optional[Dict[str, Any]] = None
 
-class AggregateCheck(BaseModel):
+class FileCheck(BaseModel):
     id: str
     description: str
-    aggregate: Dict[str, Any]
+    # original aggregate shape (kept for backward compatibility)
+    aggregate: Optional[Dict[str, Any]] = None
+    # NEW: rate of values in a set (e.g., 0/1) must be >= min_rate
+    rate_in_set: Optional[Dict[str, Any]] = None
+    # NEW: temperature drop within a time window
+    temp_drop_within: Optional[Dict[str, Any]] = None
 
 class Rules(BaseModel):
-    # renamed to avoid collision with BaseModel.schema()
+    # renamed to avoid BaseModel.schema() collision
     rules_schema: SchemaCfg
     row_checks: List[RowCheckExpr] = Field(default_factory=list)
-    file_checks: List[AggregateCheck] = Field(default_factory=list)
+    file_checks: List[FileCheck] = Field(default_factory=list)
 
 class AppCfg(BaseModel):
     title: str = "CSV Quality Checker"
@@ -37,7 +43,7 @@ class AppCfg(BaseModel):
 
 # ---------- Helpers ----------
 
-ROOT = Path(__file__).resolve().parents[1]  # project root (folder that contains app.py)
+ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RULES = ROOT / "config" / "rules.yaml"
 DEFAULT_APP = ROOT / "config" / "app.yaml"
 
@@ -53,21 +59,14 @@ def _read_yaml_file(path: Path) -> dict:
 # ---------- Public API ----------
 
 def load_rules(path: str | Path = None) -> Rules:
-    """
-    Load rules.yaml. Accepts either the old key 'schema' or the new 'rules_schema'.
-    Uses project-root-relative default so CWD doesn't matter.
-    """
     rules_path = Path(path) if path else DEFAULT_RULES
     data = _read_yaml_file(rules_path)
-
-    # migrate YAML key transparently: schema -> rules_schema
+    # migrate key: schema -> rules_schema
     if "rules_schema" not in data and "schema" in data:
         data["rules_schema"] = data.pop("schema")
-
     try:
         return Rules(**data)
     except ValidationError as e:
-        # add path info for easier debugging
         raise RuntimeError(f"Invalid rules.yaml at {rules_path}:\n{e}") from e
 
 def load_app_cfg(path: str | Path = None) -> AppCfg:

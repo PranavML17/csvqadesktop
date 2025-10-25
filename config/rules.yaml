@@ -1,33 +1,41 @@
 schema:
-  required_columns: [customer_id, order_date, amount, currency]
+  required_columns:
+    - timestamp
+    - temp_c
+    - bin_param_1
+    - bin_param_2
   column_types:
-    customer_id: int
-    order_date: date
-    amount: float
-    currency: str
+    timestamp: datetime
+    temp_c: float
+    bin_param_1: int
+    bin_param_2: int
 
 row_checks:
-  - id: positive_amount
-    description: Amount must be > 0
-    expr: "amount > 0"
-
-  - id: currency_allowed
-    description: Currency must be one of allowed set
-    in_set: { column: currency, allowed: [USD, EUR, INR] }
-
-  - id: recent_orders_only
-    description: order_date must be within last 365 days
-    date_within: { column: order_date, days: 365 }
-
-  - id: id_not_null
-    description: customer_id must be present
-    expr: "customer_id.notna()"
+  - id: bin1_not_null
+    description: bin_param_1 present
+    expr: "bin_param_1.notna()"
+  - id: bin2_not_null
+    description: bin_param_2 present
+    expr: "bin_param_2.notna()"
 
 file_checks:
   - id: min_rows
-    description: at least 10 rows
-    aggregate: { fn: count, op: ">=", value: 10 }
+    description: at least 50 rows to evaluate
+    aggregate: { fn: count, op: ">=", value: 50 }
 
-  - id: total_amount_cap
-    description: total amount <= 5,000,000
-    aggregate: { fn: sum, column: amount, op: "<=", value: 5000000 }
+  - id: bin_param_1_is_binary_95
+    description: bin_param_1 in {0,1} for ≥95% rows
+    rate_in_set: { column: bin_param_1, allowed: [0, 1], min_rate: 0.95 }
+
+  - id: bin_param_2_is_binary_95
+    description: bin_param_2 in {0,1} for ≥95% rows
+    rate_in_set: { column: bin_param_2, allowed: [0, 1], min_rate: 0.95 }
+
+  - id: temp_drop_5c_in_2min_rate
+    description: Within 2 minutes, temperature drops ≥5°C in ≥95% rows
+    temp_drop_within:
+      time_column: timestamp
+      temp_column: temp_c
+      window_seconds: 120
+      drop_c: 5
+      min_rate: 0.95

@@ -27,7 +27,7 @@ class Engine:
         # 2) Type coercion
         df = coerce_types(df, self.rules.rules_schema.column_types)
 
-        # 3) Row checks
+        # 3) Row checks (unchanged)
         row_runner = RowCheckRunner(df)
         all_masks = []
         fail_reasons = {idx: [] for idx in df.index}
@@ -58,27 +58,58 @@ class Engine:
 
         pass_rate = float(final_mask.mean()) if len(out) else 0.0
 
-        # 4) File checks
+        # 4) File checks (extended)
         file_runner = FileCheckRunner(out)
         file_reasons = []
         file_ok = True
+
         for chk in self.rules.file_checks:
-            agg = file_runner.aggregate(
-                chk.aggregate['fn'],
-                chk.aggregate.get('column')
-            )
-            op = chk.aggregate['op']
-            val = chk.aggregate['value']
-            ok = (
-                (op == '>=' and agg >= val) or
-                (op == '>' and agg > val) or
-                (op == '<=' and agg <= val) or
-                (op == '<' and agg < val) or
-                (op == '==' and agg == val) or
-                (op == '!=' and agg != val)
-            )
-            if not ok:
-                file_ok = False
-                file_reasons.append(f"{chk.id} (got {agg}, expected {op} {val})")
+            # original aggregate
+            if chk.aggregate:
+                agg = file_runner.aggregate(chk.aggregate['fn'], chk.aggregate.get('column'))
+                op = chk.aggregate['op']
+                val = chk.aggregate['value']
+                ok = (
+                    (op == '>=' and agg >= val) or
+                    (op == '>' and agg > val) or
+                    (op == '<=' and agg <= val) or
+                    (op == '<' and agg < val) or
+                    (op == '==' and agg == val) or
+                    (op == '!=' and agg != val)
+                )
+                if not ok:
+                    file_ok = False
+                    file_reasons.append(f"{chk.id} (got {agg}, expected {op} {val})")
+                continue
+
+            # NEW: rate_in_set
+            if chk.rate_in_set:
+                col = chk.rate_in_set['column']
+                allowed = chk.rate_in_set.get('allowed', [0, 1])
+                min_rate = float(chk.rate_in_set.get('min_rate', 0.95))
+                rate = file_runner.rate_in_set(col, allowed)
+                if rate < min_rate:
+                    file_ok = False
+                    file_reasons.append(f"{chk.id} (rate {rate:.3f} < {min_rate:.3f} for col={col})")
+                continue
+
+            # NEW: temp_drop_within
+            if chk.temp_drop_within:
+                time_col = chk.temp_drop_within['time_column']
+                temp_col = chk.temp_drop_within['temp_column']
+                window_seconds = int(chk.temp_drop_within.get('window_seconds', 120))
+                drop_c = float(chk.temp_drop_within.get('drop_c', 5))
+                min_rate = float(chk.temp_drop_within.get('min_rate', 0.95))
+                rate = file_runner.temp_drop_rate(time_col, temp_col, window_seconds, drop_c)
+                if rate < min_rate:
+                    file_ok = False
+                    file_reasons.append(
+                        f"{chk.id} (rate {rate:.3f} < {min_rate:.3f} for drop≥{drop_c}°C in {window_seconds}s)"
+                    )
+                continue
+
+            # unknown check type
+            file_ok = False
+            file_reasons.append(f"{chk.id} has no recognized check definition")
 
         return ValidationResult(out, file_ok, file_reasons, pass_rate)
